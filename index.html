@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Suivi km LLD</title>
+<style>
+:root{--bg:#f3f5f6;--card:#fff;--tx:#14201f;--mut:#5c6b6a;--line:#dfe5e5;--pri:#0f766e;--ok:#15803d;--warn:#c2680a;--bad:#c62828;--na:#6b7280}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1514;--card:#17211f;--tx:#e8f0ef;--mut:#9bb0ad;--line:#2a3836;--pri:#2dd4bf;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--na:#9ca3af}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 system-ui,-apple-system,Roboto,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#app{max-width:560px;margin:0 auto;padding:12px 14px 40px}
+header{display:flex;align-items:center;gap:8px;margin:6px 0 14px}
+header h1{font-size:1.3rem;margin:0;flex:1}
+button,.btn{font:inherit;border:0;border-radius:10px;padding:11px 14px;background:var(--pri);color:#fff;font-weight:600;cursor:pointer}
+@media (prefers-color-scheme:dark){button,.btn{color:#06201c}}
+button.ghost{background:transparent;color:var(--pri);border:1px solid var(--line)}
+button.danger{background:transparent;color:var(--bad);border:1px solid var(--line)}
+button.icon{padding:8px 12px}
+button.full{width:100%}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card.tap{cursor:pointer}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.name{font-weight:700;font-size:1.05rem}
+.plate{color:var(--mut);font-size:.85rem}
+.badge{font-size:.75rem;font-weight:700;padding:3px 9px;border-radius:99px;color:#fff;white-space:nowrap}
+.badge.ok{background:var(--ok)}.badge.warn{background:var(--warn)}.badge.bad{background:var(--bad)}.badge.na{background:var(--na)}
+@media (prefers-color-scheme:dark){.badge{color:#0b1412}}
+.bar{position:relative;height:12px;border-radius:99px;background:var(--line);margin:12px 0 6px;overflow:visible}
+.bar>i{display:block;height:100%;border-radius:99px;background:var(--pri)}
+.bar.ok>i{background:var(--ok)}.bar.warn>i{background:var(--warn)}.bar.bad>i{background:var(--bad)}.bar.na>i{background:var(--na)}
+.bar>b{position:absolute;top:-4px;width:3px;height:20px;background:var(--tx);border-radius:2px;margin-left:-1px}
+.mut{color:var(--mut);font-size:.85rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:var(--bg);border-radius:10px;padding:10px}
+.stat .v{font-size:1.15rem;font-weight:700}
+.stat .l{font-size:.78rem;color:var(--mut)}
+.v.ok{color:var(--ok)}.v.warn{color:var(--warn)}.v.bad{color:var(--bad)}
+label{display:block;font-size:.85rem;color:var(--mut);margin:10px 0 4px}
+input{width:100%;font:inherit;padding:11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--tx)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+h2{font-size:1rem;margin:0 0 8px}
+.rd{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.rd:first-of-type{border-top:0}
+.rd .x{background:none;color:var(--bad);padding:4px 10px;font-size:1.1rem}
+.empty{text-align:center;color:var(--mut);padding:28px 10px}
+svg text{fill:var(--mut);font-size:10px}
+.ax{stroke:var(--line)}.theo{stroke:var(--mut);stroke-dasharray:5 4;fill:none}.real{stroke:var(--pri);fill:none;stroke-width:2.5}.todayl{stroke:var(--warn);stroke-dasharray:2 3}
+.dot{fill:var(--pri)}
+.foot{display:flex;gap:8px;margin-top:6px}
+.foot button{flex:1}
+.note{font-size:.8rem;color:var(--mut);text-align:center;margin-top:14px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<input type="file" id="imp" accept=".json,application/json" hidden>
+<script>
+'use strict';
+const KEY = 'suivi-km-lld-v1';
+const DAY = 86400000;
+
+/* ---------- Stockage ---------- */
+let db = load();
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d && Array.isArray(d.contracts)) return d;
+  } catch (e) {}
+  return { contracts: [] };
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch (e) { alert("Impossible d'enregistrer les données sur cet appareil."); }
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/* ---------- Dates & formats ---------- */
+function pd(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); }
+function today() { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12); }
+function ds(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function days(a, b) { return Math.round((b - a) / DAY); }
+const fmt = n => Math.round(n).toLocaleString('fr-FR');
+const sgn = n => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
+const fdate = s => pd(s).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------- Calculs ---------- */
+function stats(c) {
+  const s = pd(c.start), e = pd(c.end), t = today();
+  const totalDays = Math.max(1, days(s, e));
+  const rs = [...c.readings].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.km - b.km);
+  const last = rs.length ? rs[rs.length - 1] : null;
+  const cur = last ? Math.max(last.km, c.startKm) : c.startKm;
+  const done = cur - c.startKm;
+  const elapsed = Math.min(Math.max(days(s, t), 0), totalDays);
+  const theo = c.totalKm * elapsed / totalDays;
+  const gap = done - theo;
+  const remaining = c.totalKm - done;
+  const daysLeft = Math.max(0, days(t, e));
+  let proj = null;
+  if (last) {
+    const ld = Math.min(Math.max(days(s, pd(last.date)), 0), totalDays);
+    if (ld >= 14) proj = done / ld * totalDays;
+  }
+  let status = 'na', label = 'Pas assez de données';
+  if (done > c.totalKm) { status = 'bad'; label = 'Forfait dépassé'; }
+  else if (proj !== null) {
+    const r = proj / c.totalKm;
+    if (r <= 1) { status = 'ok'; label = 'Dans le rythme'; }
+    else if (r <= 1.05) { status = 'warn'; label = 'À surveiller'; }
+    else { status = 'bad'; label = 'Dépassement prévu'; }
+  }
+  const phase = t < s ? 'avant' : t > e ? 'après' : 'pendant';
+  const perMonthLeft = daysLeft > 0 ? Math.max(0, remaining) / daysLeft * 30.44 : null;
+  const lastAge = last ? days(pd(last.date), t) : null;
+  return { rs, last, cur, done, elapsed, totalDays, theo, gap, remaining, daysLeft, proj, status, label, phase, perMonthLeft, lastAge };
+}
+
+/* ---------- Navigation ---------- */
+const app = document.getElementById('app');
+let st = { view: 'home', id: null, editReading: null };
+history.replaceState({ view: 'home', id: null }, '');
+function go(view, id = null) {
+  history.pushState({ view, id }, '');
+  st = { view, id, editReading: null };
+  render(); window.scrollTo(0, 0);
+}
+addEventListener('popstate', e => {
+  const s = e.state || { view: 'home', id: null };
+  st = { view: s.view, id: s.id, editReading: null };
+  render(); window.scrollTo(0, 0);
+});
+const getC = id => db.contracts.find(c => c.id === id);
+
+/* ---------- Vues ---------- */
+function render() {
+  if ((st.view === 'detail' || st.view === 'form' && st.id) && !getC(st.id)) st = { view: 'home', id: null, editReading: null };
+  app.innerHTML = st.view === 'detail' ? detailView() : st.view === 'form' ? formView() : homeView();
+}
+
+function homeView() {
+  let h = '<header><h1>🚗 Suivi km LLD</h1><button class="icon" data-act="new">+ Contrat</button></header>';
+  if (!db.contracts.length) {
+    h += '<div class="empty">Aucun contrat pour le moment.<br>Ajoute ton premier contrat LLD pour suivre tes kilomètres.</div>';
+  }
+  for (const c of db.contracts) {
+    const S = stats(c);
+    const pct = Math.min(100, Math.max(0, S.done / c.totalKm * 100));
+    const tpct = Math.min(100, S.theo / c.totalKm * 100);
+    h += `<div class="card tap" data-act="open" data-id="${c.id}">
+      <div class="row"><div><div class="name">${esc(c.name)}</div><div class="plate">${esc(c.plate || '')}</div></div>
+      <span class="badge ${S.status}">${S.label}</span></div>
+      <div class="bar ${S.status}"><i style="width:${pct}%"></i><b style="left:${tpct}%"></b></div>
+      <div class="row mut"><span>${fmt(S.done)} / ${fmt(c.totalKm)} km</span><span>Rythme : ${fmt(S.theo)} km</span></div>
+      <div class="row mut"><span>Écart : <b>${sgn(S.gap)} km</b></span><span>Fin : ${fdate(c.end)}</span></div>
+    </div>`;
+  }
+  h += `<div class="foot"><button class="ghost" data-act="export">Sauvegarder</button><button class="ghost" data-act="import">Restaurer</button></div>
+  <div class="note">Données enregistrées sur ce téléphone uniquement.<br>Pense à faire une sauvegarde de temps en temps.</div>`;
+  if (deferredInstall) h += '<button class="full" style="margin-top:14px" data-act="install">Installer l’application</button>';
+  return h;
+}
+
+function formView() {
+  const c = st.id ? getC(st.id) : null;
+  const v = c || { name: '', plate: '', start: ds(today()), end: '', startKm: '', totalKm: '' };
+  return `<header><button class="ghost icon" data-act="back">←</button><h1>${c ? 'Modifier le contrat' : 'Nouveau contrat'}</h1></header>
+  <form class="card" data-form="contract" autocomplete="off">
+    <label>Nom / véhicule</label><input name="name" required maxlength="60" value="${esc(v.name)}" placeholder="Ex. Peugeot 3008">
+    <label>Plaque d'immatriculation</label><input name="plate" maxlength="15" value="${esc(v.plate)}" placeholder="AB-123-CD">
+    <div class="two"><div><label>Début du contrat</label><input type="date" name="start" required value="${esc(v.start)}"></div>
+    <div><label>Fin du contrat</label><input type="date" name="end" required value="${esc(v.end)}"></div></div>
+    <div class="two"><div><label>Km au départ</label><input type="number" inputmode="numeric" min="0" name="startKm" required value="${esc(v.startKm)}" placeholder="0"></div>
+    <div><label>Km total du contrat</label><input type="number" inputmode="numeric" min="1" name="totalKm" required value="${esc(v.totalKm)}" placeholder="60000"></div></div>
+    <button class="full" style="margin-top:16px">Enregistrer</button>
+  </form>`;
+}
+
+function detailView() {
+  const c = getC(st.id), S = stats(c);
+  const er = st.editReading ? c.readings.find(r => r.id === st.editReading) : null;
+  const gapTxt = S.gap > 0 ? 'au-dessus du rythme' : S.gap < 0 ? 'en dessous du rythme' : 'pile dans le rythme';
+  let sub = '';
+  if (S.phase === 'avant') sub = 'Le contrat n’a pas encore commencé.';
+  else if (S.phase === 'après') sub = 'Le contrat est terminé.';
+  else sub = `${fmt(S.daysLeft)} jours restants`;
+  let h = `<header><button class="ghost icon" data-act="back">←</button><h1>${esc(c.name)}</h1><button class="ghost icon" data-act="edit">✎</button></header>
+  <div class="card">
+    <div class="row"><span class="plate">${esc(c.plate || '')} · ${fdate(c.start)} → ${fdate(c.end)}</span><span class="badge ${S.status}">${S.label}</span></div>
+    <div class="mut" style="margin:4px 0 12px">${sub}${S.lastAge !== null ? ' · dernier relevé il y a ' + S.lastAge + ' j' : ''}</div>
+    <div class="grid">
+      <div class="stat"><div class="v">${fmt(S.cur)}</div><div class="l">Compteur actuel (km)</div></div>
+      <div class="stat"><div class="v">${fmt(S.done)}</div><div class="l">Km réalisés / ${fmt(c.totalKm)}</div></div>
+      <div class="stat"><div class="v ${S.remaining < 0 ? 'bad' : ''}">${fmt(S.remaining)}</div><div class="l">Km restants</div></div>
+      <div class="stat"><div class="v">${fmt(S.theo)}</div><div class="l">Rythme théorique à ce jour</div></div>
+      <div class="stat"><div class="v ${S.gap > 0 ? (S.status === 'ok' ? '' : S.status) : 'ok'}">${sgn(S.gap)} km</div><div class="l">Écart : ${gapTxt}</div></div>
+      <div class="stat"><div class="v ${S.status === 'na' ? '' : S.status}">${S.proj !== null ? fmt(S.proj) + ' km' : '—'}</div><div class="l">${S.proj !== null ? 'Projection fin de contrat (' + sgn(S.proj - c.totalKm) + ')' : 'Projection (14 j de recul min.)'}</div></div>
+    </div>
+    ${S.perMonthLeft !== null && S.remaining > 0 ? `<div class="mut" style="margin-top:10px">Pour finir dans le forfait : <b>${fmt(S.perMonthLeft)} km/mois</b> maximum.</div>` : ''}
+  </div>
+  <div class="card"><h2>Évolution</h2>${chart(c, S)}</div>
+  <form class="card" data-form="reading" autocomplete="off">
+    <h2>${er ? 'Modifier le relevé' : 'Nouveau relevé'}</h2>
+    <div class="two"><div><label>Date</label><input type="date" name="date" required value="${er ? er.date : ds(today())}"></div>
+    <div><label>Compteur (km)</label><input type="number" inputmode="numeric" min="0" name="km" required value="${er ? er.km : ''}" placeholder="${fmt(S.cur)}"></div></div>
+    <div class="two" style="margin-top:12px"><button>${er ? 'Mettre à jour' : 'Ajouter'}</button>${er ? '<button type="button" class="ghost" data-act="cancelread">Annuler</button>' : '<span></span>'}</div>
+  </form>
+  <div class="card"><h2>Relevés (${S.rs.length})</h2>`;
+  if (!S.rs.length) h += '<div class="mut">Aucun relevé. Le km de départ est utilisé.</div>';
+  for (const r of [...S.rs].reverse()) {
+    h += `<div class="rd"><div data-act="editread" data-rid="${r.id}" style="flex:1;cursor:pointer"><b>${fmt(r.km)} km</b> <span class="mut">· ${fdate(r.date)} · +${fmt(r.km - c.startKm)}</span></div><button class="x" data-act="delread" data-rid="${r.id}" aria-label="Supprimer">✕</button></div>`;
+  }
+  h += `</div><button class="danger full" data-act="delcontract">Supprimer ce contrat</button>`;
+  return h;
+}
+
+function chart(c, S) {
+  const W = 320, H = 190, L = 46, R = 10, T = 10, B = 24, pw = W - L - R, ph = H - T - B;
+  const td = S.totalDays, s = pd(c.start);
+  const pts = [{ d: 0, k: 0 }, ...S.rs.map(r => ({ d: Math.max(0, days(s, pd(r.date))), k: Math.max(0, r.km - c.startKm) }))].sort((a, b) => a.d - b.d);
+  const maxK = Math.max(c.totalKm, ...pts.map(p => p.k)) * 1.05;
+  const x = d => L + pw * Math.min(d, td) / td;
+  const y = k => T + ph - ph * k / maxK;
+  const line = pts.map(p => x(p.d).toFixed(1) + ',' + y(p.k).toFixed(1)).join(' ');
+  const mm = d => d.toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' });
+  let g = `<line class="ax" x1="${L}" y1="${y(0)}" x2="${W - R}" y2="${y(0)}"/><line class="ax" x1="${L}" y1="${T}" x2="${L}" y2="${y(0)}"/>`;
+  for (const k of [0, c.totalKm / 2, c.totalKm]) g += `<text x="${L - 4}" y="${y(k) + 3}" text-anchor="end">${fmt(k)}</text><line class="ax" x1="${L}" y1="${y(k)}" x2="${W - R}" y2="${y(k)}" opacity=".5"/>`;
+  g += `<line class="theo" x1="${x(0)}" y1="${y(0)}" x2="${x(td)}" y2="${y(c.totalKm)}"/>`;
+  if (S.phase === 'pendant') g += `<line class="todayl" x1="${x(S.elapsed)}" y1="${T}" x2="${x(S.elapsed)}" y2="${y(0)}"/>`;
+  g += `<polyline class="real" points="${line}"/>`;
+  for (const p of pts.slice(1)) g += `<circle class="dot" cx="${x(p.d).toFixed(1)}" cy="${y(p.k).toFixed(1)}" r="3"/>`;
+  g += `<text x="${L}" y="${H - 6}">${mm(s)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${mm(pd(c.end))}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Kilomètres réalisés par rapport au rythme théorique">${g}</svg>
+  <div class="mut">Trait plein : tes relevés · Pointillé : rythme théorique · Orange : aujourd'hui</div>`;
+}
+
+/* ---------- Actions ---------- */
+app.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]');
+  if (!t) return;
+  const act = t.dataset.act;
+  const c = st.id ? getC(st.id) : null;
+  if (act === 'new') go('form');
+  else if (act === 'open') go('detail', t.dataset.id);
+  else if (act === 'back') history.back();
+  else if (act === 'edit') go('form', st.id);
+  else if (act === 'editread') { st.editReading = t.dataset.rid; render(); }
+  else if (act === 'cancelread') { st.editReading = null; render(); }
+  else if (act === 'delread') {
+    if (confirm('Supprimer ce relevé ?')) { c.readings = c.readings.filter(r => r.id !== t.dataset.rid); save(); st.editReading = null; render(); }
+  } else if (act === 'delcontract') {
+    if (confirm('Supprimer définitivement « ' + c.name + ' » et tous ses relevés ?')) {
+      db.contracts = db.contracts.filter(x => x.id !== c.id); save(); history.back();
+    }
+  } else if (act === 'export') exportData();
+  else if (act === 'import') document.getElementById('imp').click();
+  else if (act === 'install' && deferredInstall) { deferredInstall.prompt(); deferredInstall = null; render(); }
+});
+
+app.addEventListener('submit', e => {
+  e.preventDefault();
+  const f = e.target, kind = f.dataset.form, d = Object.fromEntries(new FormData(f));
+  if (kind === 'contract') {
+    const startKm = parseInt(d.startKm, 10), totalKm = parseInt(d.totalKm, 10);
+    if (!(pd(d.end) > pd(d.start))) return alert('La date de fin doit être après la date de début.');
+    if (!(totalKm > 0) || !(startKm >= 0)) return alert('Vérifie les kilométrages saisis.');
+    let c = st.id ? getC(st.id) : null;
+    if (c) Object.assign(c, { name: d.name.trim(), plate: d.plate.trim(), start: d.start, end: d.end, startKm, totalKm });
+    else { c = { id: uid(), name: d.name.trim(), plate: d.plate.trim(), start: d.start, end: d.end, startKm, totalKm, readings: [] }; db.contracts.push(c); }
+    save();
+    if (st.id) { history.back(); }
+    else { history.replaceState({ view: 'detail', id: c.id }, ''); st = { view: 'detail', id: c.id, editReading: null }; render(); }
+  } else if (kind === 'reading') {
+    const c = getC(st.id), km = parseInt(d.km, 10);
+    if (!(km >= 0)) return alert('Kilométrage invalide.');
+    if (km < c.startKm && !confirm('Ce relevé est inférieur au km de départ du contrat. L’enregistrer quand même ?')) return;
+    const others = c.readings.filter(r => r.id !== st.editReading);
+    const incoherent = others.some(r => (r.date <= d.date && r.km > km) || (r.date >= d.date && r.km < km));
+    if (incoherent && !confirm('Ce relevé semble incohérent avec les autres (le compteur ne peut pas reculer). L’enregistrer quand même ?')) return;
+    if (st.editReading) { const r = c.readings.find(r => r.id === st.editReading); r.date = d.date; r.km = km; }
+    else c.readings.push({ id: uid(), date: d.date, km });
+    st.editReading = null; save(); render();
+  }
+});
+
+/* ---------- Sauvegarde / restauration ---------- */
+function exportData() {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'suivi-km-lld-' + ds(today()) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+document.getElementById('imp').addEventListener('change', e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const d = JSON.parse(rd.result);
+      if (!d || !Array.isArray(d.contracts)) throw 0;
+      const ok = d.contracts.every(c => c && c.id && c.name && c.start && c.end && Array.isArray(c.readings));
+      if (!ok) throw 0;
+      if (!confirm('Remplacer toutes les données actuelles par cette sauvegarde (' + d.contracts.length + ' contrat(s)) ?')) return;
+      db = d; save(); st = { view: 'home', id: null, editReading: null }; render();
+    } catch (err) { alert('Fichier de sauvegarde invalide.'); }
+  };
+  rd.readAsText(file);
+});
+
+/* ---------- Installation / hors connexion ---------- */
+let deferredInstall = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (st.view === 'home') render(); });
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+
+render();
+</script>
+</body>
+</html>
