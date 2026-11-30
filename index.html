@@ -65,8 +65,17 @@ const KEY = 'suivi-km-lld-v1';
 const DAY = 86400000;
 
 /* ---------- Stockage ---------- */
+// Dans l'appli Android, window.AndroidDB donne accès à la base SQLite du téléphone
+const NATIVE = !!window.AndroidDB;
 let db = load();
 function load() {
+  if (NATIVE) {
+    try {
+      const d = JSON.parse(AndroidDB.load());
+      if (d && Array.isArray(d.contracts)) return d;
+    } catch (e) {}
+    return { contracts: [] };
+  }
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
     if (d && Array.isArray(d.contracts)) return d;
@@ -75,6 +84,12 @@ function load() {
 }
 function save() {
   const raw = JSON.stringify(db);
+  if (NATIVE) {
+    let ok = false;
+    try { ok = AndroidDB.save(raw); } catch (e) {}
+    if (!ok) alert("Impossible d'enregistrer dans la base de données du téléphone.");
+    return;
+  }
   try { localStorage.setItem(KEY, raw); }
   catch (e) { alert("Impossible d'enregistrer les données sur cet appareil."); }
   idbSet(raw);              // copie de secours dans IndexedDB
@@ -199,7 +214,7 @@ function homeView() {
     h += '<div class="card" style="border-color:var(--warn)"><b>Pense à sauvegarder</b><div class="mut">' + (db.lastBackup ? 'Dernière sauvegarde il y a ' + days(pd(db.lastBackup), today()) + ' jours.' : 'Aucune sauvegarde faite pour le moment.') + ' Appuie sur « Sauvegarder » et enregistre le fichier dans Drive ou envoie-le-toi.</div></div>';
   }
   h += `<div class="foot"><button class="ghost" data-act="export">Sauvegarder</button><button class="ghost" data-act="import">Restaurer</button></div>
-  <div class="note">Données enregistrées sur ce téléphone uniquement.<br>Stockage protégé : ${persisted ? 'oui ✓' : 'non — fais des sauvegardes'}${db.lastBackup ? '<br>Dernière sauvegarde : ' + fdate(db.lastBackup) : ''}</div>`;
+  <div class="note">Données enregistrées sur ce téléphone uniquement.<br>${NATIVE ? 'Base SQLite privée du téléphone ✓' : 'Stockage protégé : ' + (persisted ? 'oui ✓' : 'non — fais des sauvegardes')}${db.lastBackup ? '<br>Dernière sauvegarde : ' + fdate(db.lastBackup) : ''}</div>`;
   if (deferredInstall) h += '<button class="full" style="margin-top:14px" data-act="install">Installer l’application</button>';
   return h;
 }
@@ -330,6 +345,7 @@ app.addEventListener('submit', e => {
 async function exportData() {
   const name = 'suivi-km-lld-' + ds(today()) + '.json';
   const text = JSON.stringify(db, null, 2);
+  if (NATIVE) { AndroidDB.exportJson(name, text); return; }   // markBackup() appelé via onExportDone
   const file = new File([text], name, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: 'Sauvegarde Suivi km LLD' }); markBackup(); return; }
@@ -343,6 +359,7 @@ async function exportData() {
   markBackup();
 }
 function markBackup() { db.lastBackup = ds(today()); save(); if (st.view === 'home') render(); }
+window.onExportDone = markBackup;
 document.getElementById('imp').addEventListener('change', e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
@@ -363,12 +380,12 @@ document.getElementById('imp').addEventListener('change', e => {
 /* ---------- Installation / hors connexion ---------- */
 let deferredInstall = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (st.view === 'home') render(); });
-if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if (!NATIVE && 'serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
 render();
-askPersist();
+if (!NATIVE) askPersist();
 // Si le stockage principal a été vidé par le navigateur, on restaure la copie de secours
-idbGet().then(raw => {
+if (!NATIVE) idbGet().then(raw => {
   if (!raw) { if (db.contracts.length) idbSet(JSON.stringify(db)); return; }
   if (db.contracts.length) return;
   try {

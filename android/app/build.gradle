@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'fr.kmlld.suivi'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'fr.kmlld.suivi'
+        minSdk 24
+        targetSdk 34
+        versionCode (project.findProperty('vcode') ?: '1').toInteger()
+        versionName '1.0'
+    }
+
+    // Clé de signature stable (fournie par les secrets GitHub, jamais dans le code)
+    signingConfigs {
+        stable {
+            storeFile file(System.getenv('KEYSTORE_PATH') ?: 'release.p12')
+            storeType 'pkcs12'
+            storePassword System.getenv('KEYSTORE_PASSWORD')
+            keyAlias 'kmlld'
+            keyPassword System.getenv('KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.stable
+            minifyEnabled false
+        }
+    }
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
