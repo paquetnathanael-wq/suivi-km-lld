@@ -74,8 +74,43 @@ function load() {
   return { contracts: [] };
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  const raw = JSON.stringify(db);
+  try { localStorage.setItem(KEY, raw); }
   catch (e) { alert("Impossible d'enregistrer les données sur cet appareil."); }
+  idbSet(raw);              // copie de secours dans IndexedDB
+  if (!persisted) askPersist();
+}
+
+/* Copie de secours (IndexedDB) + demande de stockage protégé */
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('suivi-km-lld-db', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+function idbSet(v) {
+  return idb().then(d => new Promise((res, rej) => {
+    const t = d.transaction('kv', 'readwrite');
+    t.objectStore('kv').put(v, 'db');
+    t.oncomplete = () => res(); t.onerror = () => rej(t.error);
+  })).catch(() => {});
+}
+function idbGet() {
+  return idb().then(d => new Promise((res, rej) => {
+    const q = d.transaction('kv').objectStore('kv').get('db');
+    q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error);
+  })).catch(() => null);
+}
+let persisted = false;
+async function askPersist() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) return;
+    persisted = await navigator.storage.persisted();
+    if (!persisted) persisted = await navigator.storage.persist();
+    if (st.view === 'home') render();
+  } catch (e) {}
 }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -160,8 +195,11 @@ function homeView() {
       <div class="row mut"><span>Écart : <b>${sgn(S.gap)} km</b></span><span>Fin : ${fdate(c.end)}</span></div>
     </div>`;
   }
+  if (db.contracts.length && (!db.lastBackup || days(pd(db.lastBackup), today()) >= 14)) {
+    h += '<div class="card" style="border-color:var(--warn)"><b>Pense à sauvegarder</b><div class="mut">' + (db.lastBackup ? 'Dernière sauvegarde il y a ' + days(pd(db.lastBackup), today()) + ' jours.' : 'Aucune sauvegarde faite pour le moment.') + ' Appuie sur « Sauvegarder » et enregistre le fichier dans Drive ou envoie-le-toi.</div></div>';
+  }
   h += `<div class="foot"><button class="ghost" data-act="export">Sauvegarder</button><button class="ghost" data-act="import">Restaurer</button></div>
-  <div class="note">Données enregistrées sur ce téléphone uniquement.<br>Pense à faire une sauvegarde de temps en temps.</div>`;
+  <div class="note">Données enregistrées sur ce téléphone uniquement.<br>Stockage protégé : ${persisted ? 'oui ✓' : 'non — fais des sauvegardes'}${db.lastBackup ? '<br>Dernière sauvegarde : ' + fdate(db.lastBackup) : ''}</div>`;
   if (deferredInstall) h += '<button class="full" style="margin-top:14px" data-act="install">Installer l’application</button>';
   return h;
 }
@@ -289,14 +327,22 @@ app.addEventListener('submit', e => {
 });
 
 /* ---------- Sauvegarde / restauration ---------- */
-function exportData() {
-  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+async function exportData() {
+  const name = 'suivi-km-lld-' + ds(today()) + '.json';
+  const text = JSON.stringify(db, null, 2);
+  const file = new File([text], name, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Sauvegarde Suivi km LLD' }); markBackup(); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'suivi-km-lld-' + ds(today()) + '.json';
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  markBackup();
 }
+function markBackup() { db.lastBackup = ds(today()); save(); if (st.view === 'home') render(); }
 document.getElementById('imp').addEventListener('change', e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
@@ -320,6 +366,16 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInsta
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 
 render();
+askPersist();
+// Si le stockage principal a été vidé par le navigateur, on restaure la copie de secours
+idbGet().then(raw => {
+  if (!raw) { if (db.contracts.length) idbSet(JSON.stringify(db)); return; }
+  if (db.contracts.length) return;
+  try {
+    const d = JSON.parse(raw);
+    if (d && Array.isArray(d.contracts) && d.contracts.length) { db = d; save(); render(); }
+  } catch (e) {}
+});
 </script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Service worker : fonctionnement hors connexion (réseau d'abord, cache en secours)
-const V = 'km-lld-v1';
+const V = 'km-lld-v2';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
