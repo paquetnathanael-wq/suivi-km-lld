@@ -13,7 +13,7 @@ import org.json.JSONObject;
 public class DbHelper extends SQLiteOpenHelper {
 
     public DbHelper(Context c) {
-        super(c, "kmlld.db", null, 1);
+        super(c, "kmlld.db", null, 2);
     }
 
     @Override
@@ -33,10 +33,20 @@ public class DbHelper extends SQLiteOpenHelper {
                 "contract_id TEXT NOT NULL REFERENCES contracts(id) ON DELETE CASCADE, " +
                 "read_date TEXT NOT NULL, km INTEGER NOT NULL)");
         db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)");
+        createTrips(db);
+    }
+
+    private void createTrips(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS trips(" +
+                "id TEXT PRIMARY KEY, " +
+                "contract_id TEXT NOT NULL REFERENCES contracts(id) ON DELETE CASCADE, " +
+                "trip_date TEXT NOT NULL, label TEXT, km INTEGER NOT NULL)");
     }
 
     @Override
-    public void onUpgrade(SQLiteDatabase db, int oldV, int newV) { }
+    public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
+        if (oldV < 2) createTrips(db);
+    }
 
     /** Retourne toutes les données au format JSON attendu par l'interface. */
     public String loadJson() throws Exception {
@@ -65,6 +75,18 @@ public class DbHelper extends SQLiteOpenHelper {
                     }
                 }
                 o.put("readings", rs);
+                JSONArray ts = new JSONArray();
+                try (Cursor t = db.rawQuery("SELECT id,trip_date,label,km FROM trips WHERE contract_id=? ORDER BY trip_date,km", new String[]{id})) {
+                    while (t.moveToNext()) {
+                        JSONObject to = new JSONObject();
+                        to.put("id", t.getString(0));
+                        to.put("date", t.getString(1));
+                        to.put("label", t.isNull(2) ? "" : t.getString(2));
+                        to.put("km", t.getLong(3));
+                        ts.put(to);
+                    }
+                }
+                o.put("trips", ts);
                 contracts.put(o);
             }
         }
@@ -82,6 +104,7 @@ public class DbHelper extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
+            db.delete("trips", null, null);
             db.delete("readings", null, null);
             db.delete("contracts", null, null);
             for (int i = 0; i < contracts.length(); i++) {
@@ -96,6 +119,19 @@ public class DbHelper extends SQLiteOpenHelper {
                 cv.put("total_km", o.getLong("totalKm"));
                 cv.put("position", i);
                 db.insertOrThrow("contracts", null, cv);
+                JSONArray ts = o.optJSONArray("trips");
+                if (ts != null) {
+                    for (int j = 0; j < ts.length(); j++) {
+                        JSONObject t = ts.getJSONObject(j);
+                        ContentValues tv = new ContentValues();
+                        tv.put("id", t.getString("id"));
+                        tv.put("contract_id", o.getString("id"));
+                        tv.put("trip_date", t.getString("date"));
+                        tv.put("label", t.optString("label", ""));
+                        tv.put("km", t.getLong("km"));
+                        db.insertOrThrow("trips", null, tv);
+                    }
+                }
                 JSONArray rs = o.optJSONArray("readings");
                 if (rs == null) continue;
                 for (int j = 0; j < rs.length(); j++) {

@@ -53,6 +53,13 @@ svg text{fill:var(--mut);font-size:10px}
 .dot{fill:var(--pri)}
 .foot{display:flex;gap:8px;margin-top:6px}
 .foot button{flex:1}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;background:transparent;color:var(--tx);border:1px solid var(--line)}
+.tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+@media (prefers-color-scheme:dark){.tabs button.on{color:#06201c}}
+.chk{display:flex;gap:8px;align-items:center;color:var(--tx);font-size:.9rem}
+.chk input{width:auto}
+.big{font-size:1.6rem;font-weight:800}
 .note{font-size:.8rem;color:var(--mut);text-align:center;margin-top:14px}
 </style>
 </head>
@@ -243,7 +250,9 @@ function detailView() {
   else if (S.phase === 'après') sub = 'Le contrat est terminé.';
   else sub = `${fmt(S.daysLeft)} jours restants`;
   let h = `<header><button class="ghost icon" data-act="back">←</button><h1>${esc(c.name)}</h1><button class="ghost icon" data-act="edit">✎</button></header>
-  <div class="card">
+  <div class="tabs"><button class="${st.tab === 'proj' ? '' : 'on'}" data-act="tab" data-tab="suivi">Suivi</button><button class="${st.tab === 'proj' ? 'on' : ''}" data-act="tab" data-tab="proj">Projection</button></div>`;
+  if (st.tab === 'proj') return h + projView(c, S);
+  h += `<div class="card">
     <div class="row"><span class="plate">${esc(c.plate || '')} · ${fdate(c.start)} → ${fdate(c.end)}</span><span class="badge ${S.status}">${S.label}</span></div>
     <div class="mut" style="margin:4px 0 12px">${sub}${S.lastAge !== null ? ' · dernier relevé il y a ' + S.lastAge + ' j' : ''}</div>
     <div class="grid">
@@ -270,6 +279,70 @@ function detailView() {
   }
   h += `</div><button class="danger full" data-act="delcontract">Supprimer ce contrat</button>`;
   return h;
+}
+
+/* ---------- Projection de trajets ---------- */
+function proj(c, S, D, useRate) {
+  const s = pd(c.start), e = pd(c.end), d = pd(D);
+  const lastD = S.last ? S.last.date : null;
+  const baseDate = lastD ? pd(lastD) : s;
+  const trips = (c.trips || []).filter(t => t.date <= D && (lastD ? t.date > lastD : t.date >= c.start));
+  const tripsKm = trips.reduce((a, t) => a + t.km, 0);
+  let perDay = null;
+  if (S.last) {
+    const ld = Math.min(Math.max(days(s, pd(lastD)), 0), S.totalDays);
+    if (ld >= 14) perDay = S.done / ld;
+  }
+  const rateOk = perDay !== null;
+  const rateKm = useRate && rateOk ? perDay * Math.max(0, days(baseDate, d)) : 0;
+  const projected = S.done + tripsKm + rateKm;
+  const el = Math.min(Math.max(days(s, d), 0), S.totalDays);
+  const theo = c.totalKm * el / S.totalDays;
+  const gap = projected - theo, remaining = c.totalKm - projected;
+  let status = 'ok', label = 'Dans le rythme';
+  if (projected > c.totalKm) { status = 'bad'; label = 'Forfait dépassé'; }
+  else if (gap > c.totalKm * 0.03) { status = 'bad'; label = 'Au-dessus du rythme'; }
+  else if (gap > 0) { status = 'warn'; label = 'Légèrement au-dessus'; }
+  const daysAfter = Math.max(0, days(d, e));
+  const perMonthAfter = daysAfter > 0 ? Math.max(0, remaining) / daysAfter * 30.44 : null;
+  return { tripsKm, rateKm, rateOk, perDay, projected, theo, gap, remaining, status, label, perMonthAfter, before: !!lastD && D <= lastD };
+}
+
+function projView(c, S) {
+  const D = st.projDate || c.end;
+  const useRate = !!st.projRate;
+  const P = proj(c, S, D, useRate);
+  const trips = [...(c.trips || [])].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  let h = `<div class="card"><h2>Bilan à une date</h2>
+    <label>Date du bilan</label><input type="date" id="projDate" value="${esc(D)}" min="${esc(c.start)}">
+    <label class="chk" style="margin-top:12px"><input type="checkbox" id="projRate" ${useRate && P.rateOk ? 'checked' : ''} ${P.rateOk ? '' : 'disabled'}> <span>Ajouter mon rythme habituel ${P.rateOk ? '(≈ ' + fmt(P.perDay * 30.44) + ' km/mois)' : '(il faut 14 jours de relevés)'}</span></label>
+    ${P.before ? '<div class="mut" style="margin-top:8px">Cette date est avant ou égale au dernier relevé : le bilan correspond aux km déjà réalisés.</div>' : ''}
+    <div class="row" style="margin-top:14px"><div><div class="mut">Km projetés à cette date</div><div class="big ${P.status}">${fmt(P.projected)}</div><div class="mut">sur ${fmt(c.totalKm)} km de forfait</div></div><span class="badge ${P.status}">${P.label}</span></div>
+    <div class="grid" style="margin-top:12px">
+      <div class="stat"><div class="v">${fmt(S.done)}</div><div class="l">Réalisés (dernier relevé)</div></div>
+      <div class="stat"><div class="v">+${fmt(P.tripsKm)}</div><div class="l">Trajets prévus</div></div>
+      ${useRate && P.rateOk ? `<div class="stat"><div class="v">+${fmt(P.rateKm)}</div><div class="l">Rythme habituel</div></div>` : ''}
+      <div class="stat"><div class="v">${fmt(P.theo)}</div><div class="l">Rythme théorique à cette date</div></div>
+      <div class="stat"><div class="v ${P.gap > 0 ? P.status : 'ok'}">${sgn(P.gap)} km</div><div class="l">Écart avec le rythme</div></div>
+      <div class="stat"><div class="v ${P.remaining < 0 ? 'bad' : ''}">${fmt(P.remaining)}</div><div class="l">Km restants dans le forfait</div></div>
+    </div>
+    ${P.perMonthAfter !== null ? `<div class="mut" style="margin-top:10px">Ensuite, pour finir dans le forfait : <b>${fmt(P.perMonthAfter)} km/mois</b> maximum jusqu'au ${fdate(c.end)}.</div>` : ''}
+  </div>
+  <form class="card" data-form="trip" autocomplete="off">
+    <h2>Ajouter un trajet prévu</h2>
+    <label>Description</label><input name="label" maxlength="60" placeholder="Ex. Vacances en Bretagne">
+    <div class="two"><div><label>Date</label><input type="date" name="date" required value="${ds(today())}"></div>
+    <div><label>Distance (km)</label><input type="number" inputmode="numeric" min="1" name="km" required placeholder="450"></div></div>
+    <label class="chk" style="margin-top:10px"><input type="checkbox" name="ar"> <span>Aller-retour (distance × 2)</span></label>
+    <button class="full" style="margin-top:12px">Ajouter</button>
+  </form>
+  <div class="card"><h2>Trajets prévus (${trips.length})</h2>`;
+  if (!trips.length) h += '<div class="mut">Aucun trajet prévu.</div>';
+  for (const t of trips) {
+    const counted = P.tripsKm >= 0 && t.date <= D && (S.last ? t.date > S.last.date : t.date >= c.start);
+    h += `<div class="rd"><div style="flex:1"><b>${esc(t.label || 'Trajet')}</b><div class="mut">${fdate(t.date)} · ${fmt(t.km)} km${counted ? ' · compté dans le bilan' : ''}</div></div><button class="x" data-act="deltrip" data-tid="${t.id}" aria-label="Supprimer">✕</button></div>`;
+  }
+  return h + '</div>';
 }
 
 function chart(c, S) {
@@ -302,6 +375,10 @@ app.addEventListener('click', e => {
   else if (act === 'open') go('detail', t.dataset.id);
   else if (act === 'back') history.back();
   else if (act === 'edit') go('form', st.id);
+  else if (act === 'tab') { st.tab = t.dataset.tab; render(); window.scrollTo(0, 0); }
+  else if (act === 'deltrip') {
+    if (confirm('Supprimer ce trajet prévu ?')) { c.trips = (c.trips || []).filter(x => x.id !== t.dataset.tid); save(); render(); }
+  }
   else if (act === 'editread') { st.editReading = t.dataset.rid; render(); }
   else if (act === 'cancelread') { st.editReading = null; render(); }
   else if (act === 'delread') {
@@ -313,6 +390,11 @@ app.addEventListener('click', e => {
   } else if (act === 'export') exportData();
   else if (act === 'import') document.getElementById('imp').click();
   else if (act === 'install' && deferredInstall) { deferredInstall.prompt(); deferredInstall = null; render(); }
+});
+
+app.addEventListener('change', e => {
+  if (e.target.id === 'projDate' && e.target.value) { st.projDate = e.target.value; render(); }
+  else if (e.target.id === 'projRate') { st.projRate = e.target.checked; render(); }
 });
 
 app.addEventListener('submit', e => {
@@ -328,6 +410,16 @@ app.addEventListener('submit', e => {
     save();
     if (st.id) { history.back(); }
     else { history.replaceState({ view: 'detail', id: c.id }, ''); st = { view: 'detail', id: c.id, editReading: null }; render(); }
+  } else if (kind === 'trip') {
+    const c = getC(st.id);
+    let km = parseInt(d.km, 10);
+    if (!(km > 0)) return alert('Distance du trajet invalide.');
+    const ar = !!d.ar;
+    if (ar) km *= 2;
+    const label = ((d.label || '').trim() || 'Trajet') + (ar ? ' (A/R)' : '');
+    c.trips = c.trips || [];
+    c.trips.push({ id: uid(), label, date: d.date, km });
+    save(); render();
   } else if (kind === 'reading') {
     const c = getC(st.id), km = parseInt(d.km, 10);
     if (!(km >= 0)) return alert('Kilométrage invalide.');
