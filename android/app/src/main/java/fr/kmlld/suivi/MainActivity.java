@@ -22,6 +22,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_EXPORT = 1;
     private static final int REQ_CHOOSE = 2;
+    private static final int REQ_FOLDER = 3;
 
     private WebView web;
     private DbHelper dbh;
@@ -80,6 +81,9 @@ public class MainActivity extends Activity {
             }
         });
 
+        // Rattrapage : si la dernière sauvegarde automatique date de plus d'une semaine
+        if (Backup.due(this)) new Thread(() -> Backup.run(getApplicationContext())).start();
+
         if (b != null) web.restoreState(b);
         else web.loadUrl("file:///android_asset/index.html");
     }
@@ -103,6 +107,26 @@ public class MainActivity extends Activity {
             if (chooserCb != null) {
                 chooserCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
                 chooserCb = null;
+            }
+        } else if (req == REQ_FOLDER) {
+            if (res == RESULT_OK && data != null && data.getData() != null) {
+                final Uri tree = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(tree,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    Backup.prefs(this).edit().putString("tree", tree.toString()).remove("error").remove("last").apply();
+                    Backup.schedule(this);
+                } catch (Exception e) {
+                    Toast.makeText(this, "Dossier non autorisé", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                new Thread(() -> {
+                    final String err = Backup.run(getApplicationContext());
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, err == null ? "Sauvegarde automatique activée" : "Échec : " + err, Toast.LENGTH_LONG).show();
+                        web.evaluateJavascript("window.onAutoBackup&&window.onAutoBackup()", null);
+                    });
+                }).start();
             }
         } else if (req == REQ_EXPORT) {
             if (res == RESULT_OK && data != null && data.getData() != null && pendingExport != null) {
@@ -137,6 +161,26 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return false;
             }
+        }
+
+        @JavascriptInterface
+        public String autoStatus() {
+            return Backup.statusJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void chooseBackupFolder() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+                startActivityForResult(i, REQ_FOLDER);
+            });
+        }
+
+        @JavascriptInterface
+        public void disableAutoBackup() {
+            Backup.disable(MainActivity.this);
         }
 
         @JavascriptInterface

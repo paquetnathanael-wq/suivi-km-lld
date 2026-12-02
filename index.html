@@ -200,7 +200,17 @@ function render() {
   app.innerHTML = st.view === 'detail' ? detailView() : st.view === 'form' ? formView() : homeView();
 }
 
+function autoStatus() {
+  try { return JSON.parse(AndroidDB.autoStatus()); } catch (e) { return { enabled: false }; }
+}
+function lastBk() {
+  let a = db.lastBackup || '';
+  if (NATIVE) { const l = autoStatus().last; if (l && l > a) a = l; }
+  return a;
+}
+
 function homeView() {
+  const lb = lastBk();
   let h = '<header><h1>🚗 Suivi km LLD</h1><button class="icon" data-act="new">+ Contrat</button></header>';
   if (!db.contracts.length) {
     h += '<div class="empty">Aucun contrat pour le moment.<br>Ajoute ton premier contrat LLD pour suivre tes kilomètres.</div>';
@@ -217,11 +227,17 @@ function homeView() {
       <div class="row mut"><span>Écart : <b>${sgn(S.gap)} km</b></span><span>Fin : ${fdate(c.end)}</span></div>
     </div>`;
   }
-  if (db.contracts.length && (!db.lastBackup || days(pd(db.lastBackup), today()) >= 14)) {
-    h += '<div class="card" style="border-color:var(--warn)"><b>Pense à sauvegarder</b><div class="mut">' + (db.lastBackup ? 'Dernière sauvegarde il y a ' + days(pd(db.lastBackup), today()) + ' jours.' : 'Aucune sauvegarde faite pour le moment.') + ' Appuie sur « Sauvegarder » et enregistre le fichier dans Drive ou envoie-le-toi.</div></div>';
+  if (db.contracts.length && (!lb || days(pd(lb), today()) >= 14)) {
+    h += '<div class="card" style="border-color:var(--warn)"><b>Pense à sauvegarder</b><div class="mut">' + (lb ? 'Dernière sauvegarde il y a ' + days(pd(lb), today()) + ' jours.' : 'Aucune sauvegarde faite pour le moment.') + ' Appuie sur « Sauvegarder » et enregistre le fichier dans Drive ou envoie-le-toi.</div></div>';
+  }
+  if (NATIVE) {
+    const a = autoStatus();
+    h += `<div class="card"><div class="row"><b>Sauvegarde automatique</b><span class="badge ${a.enabled ? (a.error ? 'bad' : 'ok') : 'na'}">${a.enabled ? (a.error ? 'Erreur' : 'Active') : 'Désactivée'}</span></div>
+      <div class="mut" style="margin:6px 0 10px">${a.enabled ? 'Chaque semaine, dans « ' + esc(a.folder) + ' »' + (a.last ? ' · dernière : ' + fdate(a.last) : '') + (a.error ? '<br>⚠ ' + esc(a.error) : '') : 'Une copie de tes données est enregistrée chaque semaine dans le dossier de ton choix (Drive, Documents…).'}</div>
+      <div class="foot"><button class="ghost" data-act="autoset">${a.enabled ? 'Changer de dossier' : 'Choisir le dossier'}</button>${a.enabled ? '<button class="ghost" data-act="autooff">Désactiver</button>' : ''}</div></div>`;
   }
   h += `<div class="foot"><button class="ghost" data-act="export">Sauvegarder</button><button class="ghost" data-act="import">Restaurer</button></div>
-  <div class="note">Données enregistrées sur ce téléphone uniquement.<br>${NATIVE ? 'Base SQLite privée du téléphone ✓' : 'Stockage protégé : ' + (persisted ? 'oui ✓' : 'non — fais des sauvegardes')}${db.lastBackup ? '<br>Dernière sauvegarde : ' + fdate(db.lastBackup) : ''}</div>`;
+  <div class="note">Données enregistrées sur ce téléphone uniquement.<br>${NATIVE ? 'Base SQLite privée du téléphone ✓' : 'Stockage protégé : ' + (persisted ? 'oui ✓' : 'non — fais des sauvegardes')}${lb ? '<br>Dernière sauvegarde : ' + fdate(lb) : ''}</div>`;
   if (deferredInstall) h += '<button class="full" style="margin-top:14px" data-act="install">Installer l’application</button>';
   return h;
 }
@@ -452,6 +468,7 @@ async function exportData() {
 }
 function markBackup() { db.lastBackup = ds(today()); save(); if (st.view === 'home') render(); }
 window.onExportDone = markBackup;
+window.onAutoBackup = () => { if (st.view === 'home') render(); };
 document.getElementById('imp').addEventListener('change', e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
