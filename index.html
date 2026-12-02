@@ -325,8 +325,8 @@ function proj(c, S, D, useRate) {
 }
 
 function projView(c, S) {
-  const D = st.projDate || c.end;
-  const useRate = !!st.projRate;
+  const D = c.projDate || c.end;
+  const useRate = !!c.projRate;
   const P = proj(c, S, D, useRate);
   const trips = [...(c.trips || [])].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   let h = `<div class="card"><h2>Bilan à une date</h2>
@@ -413,8 +413,10 @@ app.addEventListener('click', e => {
 });
 
 app.addEventListener('change', e => {
-  if (e.target.id === 'projDate' && e.target.value) { st.projDate = e.target.value; render(); }
-  else if (e.target.id === 'projRate') { st.projRate = e.target.checked; render(); }
+  const c = st.id ? getC(st.id) : null;
+  if (!c) return;
+  if (e.target.id === 'projDate' && e.target.value) { c.projDate = e.target.value; save(); render(); }
+  else if (e.target.id === 'projRate') { c.projRate = e.target.checked; save(); render(); }
 });
 
 app.addEventListener('submit', e => {

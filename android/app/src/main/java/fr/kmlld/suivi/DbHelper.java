@@ -13,7 +13,7 @@ import org.json.JSONObject;
 public class DbHelper extends SQLiteOpenHelper {
 
     public DbHelper(Context c) {
-        super(c, "kmlld.db", null, 2);
+        super(c, "kmlld.db", null, 3);
     }
 
     @Override
@@ -27,7 +27,8 @@ public class DbHelper extends SQLiteOpenHelper {
                 "id TEXT PRIMARY KEY, name TEXT NOT NULL, plate TEXT, " +
                 "start_date TEXT NOT NULL, end_date TEXT NOT NULL, " +
                 "start_km INTEGER NOT NULL, total_km INTEGER NOT NULL, " +
-                "position INTEGER NOT NULL DEFAULT 0)");
+                "position INTEGER NOT NULL DEFAULT 0, " +
+                "proj_date TEXT, proj_rate INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE TABLE readings(" +
                 "id TEXT PRIMARY KEY, " +
                 "contract_id TEXT NOT NULL REFERENCES contracts(id) ON DELETE CASCADE, " +
@@ -46,6 +47,10 @@ public class DbHelper extends SQLiteOpenHelper {
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
         if (oldV < 2) createTrips(db);
+        if (oldV < 3) {
+            db.execSQL("ALTER TABLE contracts ADD COLUMN proj_date TEXT");
+            db.execSQL("ALTER TABLE contracts ADD COLUMN proj_rate INTEGER NOT NULL DEFAULT 0");
+        }
     }
 
     /** Retourne toutes les données au format JSON attendu par l'interface. */
@@ -53,7 +58,7 @@ public class DbHelper extends SQLiteOpenHelper {
         SQLiteDatabase db = getReadableDatabase();
         JSONObject root = new JSONObject();
         JSONArray contracts = new JSONArray();
-        try (Cursor c = db.rawQuery("SELECT id,name,plate,start_date,end_date,start_km,total_km FROM contracts ORDER BY position", null)) {
+        try (Cursor c = db.rawQuery("SELECT id,name,plate,start_date,end_date,start_km,total_km,proj_date,proj_rate FROM contracts ORDER BY position", null)) {
             while (c.moveToNext()) {
                 JSONObject o = new JSONObject();
                 String id = c.getString(0);
@@ -64,6 +69,8 @@ public class DbHelper extends SQLiteOpenHelper {
                 o.put("end", c.getString(4));
                 o.put("startKm", c.getLong(5));
                 o.put("totalKm", c.getLong(6));
+                if (!c.isNull(7) && !c.getString(7).isEmpty()) o.put("projDate", c.getString(7));
+                o.put("projRate", c.getInt(8) != 0);
                 JSONArray rs = new JSONArray();
                 try (Cursor r = db.rawQuery("SELECT id,read_date,km FROM readings WHERE contract_id=? ORDER BY read_date,km", new String[]{id})) {
                     while (r.moveToNext()) {
@@ -118,6 +125,8 @@ public class DbHelper extends SQLiteOpenHelper {
                 cv.put("start_km", o.getLong("startKm"));
                 cv.put("total_km", o.getLong("totalKm"));
                 cv.put("position", i);
+                cv.put("proj_date", o.optString("projDate", ""));
+                cv.put("proj_rate", o.optBoolean("projRate", false) ? 1 : 0);
                 db.insertOrThrow("contracts", null, cv);
                 JSONArray ts = o.optJSONArray("trips");
                 if (ts != null) {
