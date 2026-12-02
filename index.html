@@ -403,6 +403,10 @@ app.addEventListener('click', e => {
     if (confirm('Supprimer définitivement « ' + c.name + ' » et tous ses relevés ?')) {
       db.contracts = db.contracts.filter(x => x.id !== c.id); save(); history.back();
     }
+  } else if (act === 'autoset') {
+    try { AndroidDB.chooseBackupFolder(); } catch (e) { alert('Fonction disponible uniquement dans l’appli Android.'); }
+  } else if (act === 'autooff') {
+    if (confirm('Désactiver la sauvegarde automatique ?')) { AndroidDB.disableAutoBackup(); render(); }
   } else if (act === 'export') exportData();
   else if (act === 'import') document.getElementById('imp').click();
   else if (act === 'install' && deferredInstall) { deferredInstall.prompt(); deferredInstall = null; render(); }
