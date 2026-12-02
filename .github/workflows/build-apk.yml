@@ -68,3 +68,4 @@ jobs:
             --title "Km LLD – build ${{ github.run_number }}" \
             --notes "APK à installer sur Android." --latest
 # build 2026-12-02
+# relance 1796192823
