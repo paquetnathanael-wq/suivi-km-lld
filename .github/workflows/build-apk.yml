@@ -52,3 +52,4 @@ jobs:
           gh release create "apk-${{ github.run_number }}" km-lld.apk \
             --title "Km LLD – build ${{ github.run_number }}" \
             --notes "APK à installer sur Android." --latest
+# build 2026-12-02
