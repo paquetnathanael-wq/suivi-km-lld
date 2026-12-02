@@ -42,7 +42,15 @@ jobs:
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/release.p12
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: gradle -p android assembleRelease -Pvcode=${{ github.run_number }}
+        run: |
+          set +e
+          gradle -p android assembleRelease --console=plain -Pvcode=${{ github.run_number }} 2>&1 | tee build.log
+          code=${PIPESTATUS[0]}
+          if [ $code -ne 0 ]; then
+            MSG=$(grep -E -B2 -A8 "What went wrong|error:|Execution failed" build.log | head -40 | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error::$MSG"
+          fi
+          exit $code
 
       - name: Publier l'APK (Releases)
         env:
