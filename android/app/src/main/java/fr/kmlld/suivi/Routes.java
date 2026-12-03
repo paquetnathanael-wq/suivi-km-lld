@@ -1,65 +1,54 @@
 package fr.kmlld.suivi;
 
-import android.content.Context;
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
-import android.content.pm.Signature;
-import android.os.Build;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import java.net.URLEncoder;
 
-/** Calcul de distance routière entre deux adresses via l'API Google Routes (Compute Routes Essentials). */
+/**
+ * Distance routière entre deux adresses, sans clé ni compte :
+ * - Nominatim (OpenStreetMap) pour trouver les coordonnées des adresses ;
+ * - OSRM (serveur public de démonstration) pour calculer l'itinéraire en voiture.
+ */
 final class Routes {
     private Routes() { }
 
-    static String key(Context c) {
-        return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("mapsKey", "");
-    }
+    private static final String UA = "KmLLD/1.0 (application personnelle de suivi kilometrique)";
 
-    static void setKey(Context c, String k) {
-        c.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("mapsKey", k == null ? "" : k.trim()).apply();
-    }
-
-    /** Empreinte SHA-1 du certificat de signature de l'appli (hexadécimal, sans « : »). */
-    @SuppressWarnings("deprecation")
-    static String sha1(Context c) {
+    private static String get(String url) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         try {
-            PackageManager pm = c.getPackageManager();
-            byte[] sig;
-            if (Build.VERSION.SDK_INT >= 28) {
-                PackageInfo pi = pm.getPackageInfo(c.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
-                sig = pi.signingInfo.getApkContentsSigners()[0].toByteArray();
-            } else {
-                PackageInfo pi = pm.getPackageInfo(c.getPackageName(), PackageManager.GET_SIGNATURES);
-                Signature s = pi.signatures[0];
-                sig = s.toByteArray();
-            }
-            byte[] h = MessageDigest.getInstance("SHA-1").digest(sig);
-            StringBuilder sb = new StringBuilder();
-            for (byte b : h) sb.append(String.format("%02X", b));
-            return sb.toString();
-        } catch (Exception e) {
-            return "";
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(25000);
+            h.setRequestProperty("User-Agent", UA);
+            h.setRequestProperty("Accept-Language", "fr");
+            int code = h.getResponseCode();
+            if (code == 429) throw new Exception("Service saturé, réessaie dans une minute.");
+            if (code != 200) throw new Exception("Erreur " + code + " du service de cartographie.");
+            InputStream is = h.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+            is.close();
+            return bo.toString("UTF-8");
+        } finally {
+            h.disconnect();
         }
     }
 
-    private static String readAll(InputStream is) throws Exception {
-        if (is == null) return "";
-        ByteArrayOutputStream bo = new ByteArrayOutputStream();
-        byte[] buf = new byte[4096];
-        int n;
-        while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
-        is.close();
-        return bo.toString("UTF-8");
+    /** Retourne {lat, lon, name} pour une adresse, ou null si introuvable. */
+    private static String[] geocode(String q) throws Exception {
+        String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=fr&q="
+                + URLEncoder.encode(q, "UTF-8");
+        JSONArray a = new JSONArray(get(url));
+        if (a.length() == 0) return null;
+        JSONObject o = a.getJSONObject(0);
+        return new String[]{o.getString("lat"), o.getString("lon"), o.optString("display_name", q)};
     }
 
     private static String err(String m) {
@@ -70,61 +59,31 @@ final class Routes {
         }
     }
 
-    /** Retourne {"km":..,"minutes":..} ou {"error":".."} (JSON sous forme de texte). */
-    static String compute(Context c, String origin, String dest) {
-        String key = key(c);
-        if (key.isEmpty()) return err("Clé Google Maps absente");
-        HttpURLConnection h = null;
+    /** Retourne {"km","minutes","from","to"} ou {"error"} sous forme de texte JSON. */
+    static String compute(String origin, String dest) {
         try {
-            JSONObject body = new JSONObject();
-            body.put("origin", new JSONObject().put("address", origin));
-            body.put("destination", new JSONObject().put("address", dest));
-            body.put("travelMode", "DRIVE");
-            body.put("routingPreference", "TRAFFIC_UNAWARE"); // SKU « Essentials » (10 000 appels gratuits / mois)
-            body.put("languageCode", "fr-FR");
-            body.put("regionCode", "FR");
-            body.put("units", "METRIC");
+            String[] a = geocode(origin);
+            if (a == null) return err("Adresse de départ introuvable : « " + origin + " ». Essaie avec la ville ou plus de précisions.");
+            Thread.sleep(1100); // Nominatim : 1 requête par seconde maximum
+            String[] b = geocode(dest);
+            if (b == null) return err("Adresse d'arrivée introuvable : « " + dest + " ». Essaie avec la ville ou plus de précisions.");
 
-            h = (HttpURLConnection) new URL("https://routes.googleapis.com/directions/v2:computeRoutes").openConnection();
-            h.setRequestMethod("POST");
-            h.setConnectTimeout(15000);
-            h.setReadTimeout(20000);
-            h.setDoOutput(true);
-            h.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            h.setRequestProperty("X-Goog-Api-Key", key);
-            h.setRequestProperty("X-Goog-FieldMask", "routes.distanceMeters,routes.duration");
-            // Permet de restreindre la clé à cette appli (package + empreinte du certificat)
-            h.setRequestProperty("X-Android-Package", c.getPackageName());
-            String sha = sha1(c);
-            if (!sha.isEmpty()) h.setRequestProperty("X-Android-Cert", sha);
-
-            try (OutputStream os = h.getOutputStream()) {
-                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
-            }
-            int code = h.getResponseCode();
-            String txt = readAll(code < 400 ? h.getInputStream() : h.getErrorStream());
-            JSONObject r = txt.isEmpty() ? new JSONObject() : new JSONObject(txt);
-            if (code != 200) {
-                JSONObject e = r.optJSONObject("error");
-                String m = e != null ? e.optString("message", "Erreur " + code) : "Erreur " + code;
-                return err("Google : " + m);
-            }
+            String url = "https://router.project-osrm.org/route/v1/driving/"
+                    + a[1] + "," + a[0] + ";" + b[1] + "," + b[0] + "?overview=false";
+            JSONObject r = new JSONObject(get(url));
             JSONArray routes = r.optJSONArray("routes");
-            if (routes == null || routes.length() == 0) return err("Aucun itinéraire trouvé entre ces deux adresses.");
+            if (!"Ok".equals(r.optString("code")) || routes == null || routes.length() == 0) {
+                return err("Aucun itinéraire routier trouvé entre ces deux adresses.");
+            }
             JSONObject route = routes.getJSONObject(0);
-            double km = route.optLong("distanceMeters", 0) / 1000.0;
-            String dur = route.optString("duration", "0s");
-            long sec = 0;
-            try {
-                sec = Long.parseLong(dur.replace("s", ""));
-            } catch (Exception ignored) { }
-            return new JSONObject().put("km", km).put("minutes", Math.round(sec / 60.0)).toString();
+            double km = route.getDouble("distance") / 1000.0;
+            long minutes = Math.round(route.getDouble("duration") / 60.0);
+            return new JSONObject().put("km", km).put("minutes", minutes)
+                    .put("from", a[2]).put("to", b[2]).toString();
         } catch (java.net.UnknownHostException | java.net.SocketTimeoutException e) {
             return err("Pas de connexion internet.");
         } catch (Exception e) {
             return err("Calcul impossible : " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
-        } finally {
-            if (h != null) h.disconnect();
         }
     }
 }

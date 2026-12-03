@@ -166,26 +166,9 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String mapsStatus() {
-            try {
-                return new JSONObject()
-                        .put("hasKey", !Routes.key(MainActivity.this).isEmpty())
-                        .put("pkg", getPackageName())
-                        .put("sha1", Routes.sha1(MainActivity.this)).toString();
-            } catch (Exception e) {
-                return "{}";
-            }
-        }
-
-        @JavascriptInterface
-        public void setMapsKey(String k) {
-            Routes.setKey(MainActivity.this, k);
-        }
-
-        @JavascriptInterface
         public void computeRoute(final String origin, final String dest) {
             new Thread(() -> {
-                final String res = Routes.compute(getApplicationContext(), origin, dest);
+                final String res = Routes.compute(origin, dest);
                 runOnUiThread(() -> web.evaluateJavascript(
                         "window.onRoute&&window.onRoute(" + JSONObject.quote(res) + ")", null));
             }).start();
