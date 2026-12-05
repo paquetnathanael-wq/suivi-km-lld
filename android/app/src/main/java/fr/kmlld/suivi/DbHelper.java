@@ -13,7 +13,7 @@ import org.json.JSONObject;
 public class DbHelper extends SQLiteOpenHelper {
 
     public DbHelper(Context c) {
-        super(c, "kmlld.db", null, 3);
+        super(c, "kmlld.db", null, 4);
     }
 
     @Override
@@ -41,12 +41,16 @@ public class DbHelper extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE IF NOT EXISTS trips(" +
                 "id TEXT PRIMARY KEY, " +
                 "contract_id TEXT NOT NULL REFERENCES contracts(id) ON DELETE CASCADE, " +
-                "trip_date TEXT NOT NULL, label TEXT, km INTEGER NOT NULL)");
+                "trip_date TEXT NOT NULL, label TEXT, km INTEGER NOT NULL, origin TEXT, dest TEXT)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
         if (oldV < 2) createTrips(db);
+        if (oldV >= 2 && oldV < 4) {
+            db.execSQL("ALTER TABLE trips ADD COLUMN origin TEXT");
+            db.execSQL("ALTER TABLE trips ADD COLUMN dest TEXT");
+        }
         if (oldV < 3) {
             db.execSQL("ALTER TABLE contracts ADD COLUMN proj_date TEXT");
             db.execSQL("ALTER TABLE contracts ADD COLUMN proj_rate INTEGER NOT NULL DEFAULT 0");
@@ -83,13 +87,15 @@ public class DbHelper extends SQLiteOpenHelper {
                 }
                 o.put("readings", rs);
                 JSONArray ts = new JSONArray();
-                try (Cursor t = db.rawQuery("SELECT id,trip_date,label,km FROM trips WHERE contract_id=? ORDER BY trip_date,km", new String[]{id})) {
+                try (Cursor t = db.rawQuery("SELECT id,trip_date,label,km,origin,dest FROM trips WHERE contract_id=? ORDER BY trip_date,km", new String[]{id})) {
                     while (t.moveToNext()) {
                         JSONObject to = new JSONObject();
                         to.put("id", t.getString(0));
                         to.put("date", t.getString(1));
                         to.put("label", t.isNull(2) ? "" : t.getString(2));
                         to.put("km", t.getLong(3));
+                        to.put("origin", t.isNull(4) ? "" : t.getString(4));
+                        to.put("dest", t.isNull(5) ? "" : t.getString(5));
                         ts.put(to);
                     }
                 }
@@ -138,6 +144,8 @@ public class DbHelper extends SQLiteOpenHelper {
                         tv.put("trip_date", t.getString("date"));
                         tv.put("label", t.optString("label", ""));
                         tv.put("km", t.getLong("km"));
+                        tv.put("origin", t.optString("origin", ""));
+                        tv.put("dest", t.optString("dest", ""));
                         db.insertOrThrow("trips", null, tv);
                     }
                 }

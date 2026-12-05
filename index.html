@@ -297,6 +297,12 @@ function detailView() {
   return h;
 }
 
+/* ---------- Waze (lien officiel waze.com/ul) ---------- */
+function openWaze(addr) {
+  if (NATIVE) { try { AndroidDB.openWaze(addr); } catch (e) { alert('Impossible d’ouvrir Waze.'); } }
+  else window.open('https://waze.com/ul?q=' + encodeURIComponent(addr) + '&navigate=yes', '_blank');
+}
+
 /* ---------- Projection de trajets ---------- */
 function proj(c, S, D, useRate) {
   const s = pd(c.start), e = pd(c.end), d = pd(D);
@@ -360,7 +366,7 @@ function projView(c, S) {
   if (!trips.length) h += '<div class="mut">Aucun trajet prévu.</div>';
   for (const t of trips) {
     const counted = P.tripsKm >= 0 && t.date <= D && (S.last ? t.date > S.last.date : t.date >= c.start);
-    h += `<div class="rd"><div style="flex:1"><b>${esc(t.label || 'Trajet')}</b><div class="mut">${fdate(t.date)} · ${fmt(t.km)} km${counted ? ' · compté dans le bilan' : ''}</div></div><button class="x" data-act="deltrip" data-tid="${t.id}" aria-label="Supprimer">✕</button></div>`;
+    h += `<div class="rd"><div style="flex:1"><b>${esc(t.label || 'Trajet')}</b><div class="mut">${fdate(t.date)} · ${fmt(t.km)} km${counted ? ' · compté dans le bilan' : ''}</div>${t.dest ? `<div style="display:flex;gap:6px;margin-top:8px"><button class="ghost icon" data-act="waze" data-tid="${t.id}" data-to="dest">🧭 Waze · aller</button>${t.origin ? `<button class="ghost icon" data-act="waze" data-tid="${t.id}" data-to="origin">↩ Waze · retour</button>` : ''}</div>` : ''}</div><button class="x" data-act="deltrip" data-tid="${t.id}" aria-label="Supprimer">✕</button></div>`;
   }
   return h + '</div>';
 }
@@ -396,6 +402,11 @@ app.addEventListener('click', e => {
   else if (act === 'back') history.back();
   else if (act === 'edit') go('form', st.id);
   else if (act === 'tab') { st.tab = t.dataset.tab; render(); window.scrollTo(0, 0); }
+  else if (act === 'waze') {
+    const tr = (c.trips || []).find(x => x.id === t.dataset.tid);
+    const addr = tr && (t.dataset.to === 'origin' ? tr.origin : tr.dest);
+    if (addr) openWaze(addr);
+  }
   else if (act === 'deltrip') {
     if (confirm('Supprimer ce trajet prévu ?')) { c.trips = (c.trips || []).filter(x => x.id !== t.dataset.tid); save(); render(); }
   }
@@ -451,7 +462,7 @@ app.addEventListener('submit', e => {
     const dflt = (d.origin && d.dest && d.origin.trim() && d.dest.trim()) ? d.origin.trim() + ' → ' + d.dest.trim() : 'Trajet';
     const label = ((d.label || '').trim() || dflt) + (ar ? ' (A/R)' : '');
     c.trips = c.trips || [];
-    c.trips.push({ id: uid(), label, date: d.date, km });
+    c.trips.push({ id: uid(), label, date: d.date, km, origin: (d.origin || '').trim(), dest: (d.dest || '').trim() });
     save(); render();
   } else if (kind === 'reading') {
     const c = getC(st.id), km = parseInt(d.km, 10);

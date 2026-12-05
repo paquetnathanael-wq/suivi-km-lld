@@ -166,6 +166,24 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void openWaze(final String address) {
+            runOnUiThread(() -> {
+                Uri u = Uri.parse("https://waze.com/ul?q=" + Uri.encode(address) + "&navigate=yes");
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, u);
+                    i.setPackage("com.waze");           // ouvre directement l'appli Waze
+                    startActivity(i);
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, u)); // Waze absent : navigateur / Play Store
+                    } catch (Exception e2) {
+                        Toast.makeText(MainActivity.this, "Impossible d'ouvrir Waze", Toast.LENGTH_LONG).show();
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void computeRoute(final String origin, final String dest) {
             new Thread(() -> {
                 final String res = Routes.compute(origin, dest);
