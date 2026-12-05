@@ -354,7 +354,7 @@ function projView(c, S) {
     <h2>Ajouter un trajet prévu</h2>
     ${NATIVE ? `<label>Départ</label><input name="origin" placeholder="Ex. Toulouse" autocomplete="off">
     <label>Arrivée</label><input name="dest" placeholder="Ex. Biarritz" autocomplete="off">
-    <button type="button" class="ghost full" style="margin-top:10px" data-act="calcroute">📍 Calculer la distance</button>
+    <div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="ghost" style="flex:1" data-act="calcroute" data-mode="fast">⚡ Le plus rapide</button><button type="button" class="ghost" style="flex:1" data-act="calcroute" data-mode="short">📏 Le plus court</button></div>
     <div class="mut" id="routeInfo" style="margin:6px 0 4px"></div>` : ''}
     <label>Description</label><input name="label" maxlength="60" placeholder="Ex. Vacances en Bretagne">
     <div class="two"><div><label>Date</label><input type="date" name="date" required value="${ds(today())}"></div>
@@ -423,7 +423,7 @@ app.addEventListener('click', e => {
     const o = f.elements.origin.value.trim(), dd = f.elements.dest.value.trim();
     if (!o || !dd) return alert('Renseigne le départ et l’arrivée.');
     document.getElementById('routeInfo').textContent = 'Calcul en cours…';
-    AndroidDB.computeRoute(o, dd);
+    AndroidDB.computeRoute(o, dd, t.dataset.mode === 'short');
   } else if (act === 'autoset') {
     try { AndroidDB.chooseBackupFolder(); } catch (e) { alert('Fonction disponible uniquement dans l’appli Android.'); }
   } else if (act === 'autooff') {
@@ -505,7 +505,8 @@ window.onRoute = json => {
   if (info) {
     const hh = Math.floor(r.minutes / 60), mm = r.minutes % 60;
     const cut = x => esc(String(x || '').split(',').slice(0, 3).join(',').slice(0, 70));
-    info.innerHTML = '<b>' + r.km.toFixed(1).replace('.', ',') + ' km</b> · environ ' + (hh ? hh + ' h ' : '') + mm + ' min (aller simple)<br>De : ' + cut(r.from) + '<br>À : ' + cut(r.to) + '<br><i>Itinéraire OpenStreetMap, peut différer de 1 à 3 % d’un GPS.</i>';
+    const modeTxt = r.mode === 'short' ? '📏 Trajet le plus court' + (r.approx ? ' (approximation : service indisponible, meilleur des itinéraires proposés)' : '') : '⚡ Trajet le plus rapide';
+    info.innerHTML = modeTxt + '<br><b>' + r.km.toFixed(1).replace('.', ',') + ' km</b> · environ ' + (hh ? hh + ' h ' : '') + mm + ' min (aller simple)<br>De : ' + cut(r.from) + '<br>À : ' + cut(r.to) + '<br><i>Itinéraire OpenStreetMap, peut différer de 1 à 3 % d’un GPS.</i>';
   }
 };
 window.onAutoBackup = () => { if (st.view === 'home') render(); };

@@ -184,9 +184,9 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void computeRoute(final String origin, final String dest) {
+        public void computeRoute(final String origin, final String dest, final boolean shortest) {
             new Thread(() -> {
-                final String res = Routes.compute(origin, dest);
+                final String res = Routes.compute(origin, dest, shortest);
                 runOnUiThread(() -> web.evaluateJavascript(
                         "window.onRoute&&window.onRoute(" + JSONObject.quote(res) + ")", null));
             }).start();
